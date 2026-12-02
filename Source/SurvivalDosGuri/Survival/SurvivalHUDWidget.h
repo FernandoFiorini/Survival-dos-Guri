@@ -36,9 +36,39 @@ protected:
 	TObjectPtr<UTextBlock> StaminaText;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UProgressBar> HungerBar;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UProgressBar> ThirstBar;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> HungerText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ThirstText;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> CenterMessage;
+
+	/** "[E] Pegar Lata de feijão" e mensagens curtas ("Mochila cheia!") */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> PromptText;
+
+	/** O que está na mão: "[F] Faca" */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> WeaponText;
+
+	/** Marcador de acerto na mira */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> HitMarker;
+
+	/** Peso carregado, embaixo das barras */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> WeightText;
 
 private:
 	void BuildLayout();
-	UProgressBar* MakeBar(class UVerticalBox* Parent, const FLinearColor& Color, UTextBlock*& OutText);
+	void UpdateInventory(const APawn* Pawn);
+	UTextBlock* MakeText(class UCanvasPanel* Root, int32 FontSize, const FAnchors& Anchors, const FVector2D& Alignment, const FVector2D& Position);
+	UProgressBar* MakeBar(class UVerticalBox* Parent, const FLinearColor& Color, UTextBlock*& OutText, float Height);
 };

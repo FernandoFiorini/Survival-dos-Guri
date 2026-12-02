@@ -15,16 +15,19 @@ Tudo é feito já pensando em multiplayer (servidor manda, clientes recebem).
 **Teste:** 2 jogadores correm, cansam, levam dano, morrem e renascem.
 
 ## Etapa 2 — Fome, sede e inventário com peso (roteiro §15)
-- [ ] Fome e sede caindo com o tempo; afetam a stamina máxima
-- [ ] Inventário em grid com stack + peso total
-- [ ] Faixas de peso: até 60% normal / 60–90% lento / acima de 90% sem correr
-- [ ] Itens no chão para pegar (comida, água, bandagem)
-- [ ] Regen de vida só por efeitos de cura (bandagem, remédio...), nunca por padrão. Hoje o `SurvivalStatsComponent` regenera sozinho após `HealthRegenDelay` (foi só um teste de aprendizado): trocar por um efeito de cura temporário
+- [x] Fome e sede caindo com o tempo; afetam a stamina máxima (ferimentos também). Zeradas tiram vida
+- [x] Inventário em grid com stack + peso total (sistema e rede)
+- [x] Tela da mochila (Tab): grid, arrastar, clique duplo, clique direito, soltar fora = largar. Visual rústico simples (decisão 2026-12-02)
+- [ ] Arte final da mochila, ícones e modelos 3D dos itens (mais pra frente, ver [briefing](Briefing_Inventario.md))
+- [x] Faixas de peso: até 60% normal / 60–90% lento e stamina mais cara / acima de 90% sem correr. Peso também reduz a stamina máxima
+- [x] Itens no chão para pegar com E (feijão, água, bandagem, pedra); ao morrer larga tudo
+- [x] Regen de vida só por efeitos de cura (`AddHealOverTime`), nunca por padrão. Teste: comando `DebugBandagem`
 
 **Teste:** pegar itens, comer, beber, ficar pesado demais e não conseguir correr.
 
 ## Etapa 3 — Combate (roteiro §3.1, §11)
-- [ ] Melee silencioso que gasta stamina (faca, machado)
+- [x] Melee silencioso que gasta stamina: soco, faca, machado (F). Arma equipada pela mochila. Boneco de treino (`DebugBoneco`)
+- [ ] Visual do melee: modelos de faca/machado na mão e animações de golpe (briefing)
 - [x] Arma de fogo com dano no sistema de vida novo (personagem do Shooter usa o SurvivalStatsComponent, HUD e morte/renascer da Etapa 1; Lvl_Shooter é o mapa padrão)
 - [ ] Armas funcionando em rede (hoje o template do Shooter só funciona para o jogador que hospeda)
 - [ ] Barulho: tiros geram "ruído" que atrai inimigos

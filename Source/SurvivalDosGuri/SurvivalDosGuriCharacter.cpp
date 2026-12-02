@@ -10,6 +10,11 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "SurvivalDosGuri.h"
 #include "Survival/SurvivalStatsComponent.h"
+#include "Survival/Items/SurvivalInventoryComponent.h"
+#include "Survival/Items/SurvivalItemPickup.h"
+#include "Survival/UI/SurvivalInventoryWidget.h"
+#include "Survival/Combat/SurvivalMeleeComponent.h"
+#include "Survival/Combat/SurvivalTrainingDummy.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputMappingContext.h"
 #include "InputAction.h"
@@ -55,6 +60,15 @@ ASurvivalDosGuriCharacter::ASurvivalDosGuriCharacter()
 	// Vida e stamina
 	SurvivalStats = CreateDefaultSubobject<USurvivalStatsComponent>(TEXT("Survival Stats"));
 
+	// Inventário
+	Inventory = CreateDefaultSubobject<USurvivalInventoryComponent>(TEXT("Inventory"));
+	InteractKey = EKeys::E;
+
+	// Corpo a corpo
+	Melee = CreateDefaultSubobject<USurvivalMeleeComponent>(TEXT("Melee"));
+	MeleeKey = EKeys::F;
+	InventoryKey = EKeys::Tab;
+
 	// Corrida: usa a Input Action IA_Sprint que já veio no projeto, na tecla Shift
 	static ConstructorHelpers::FObjectFinder<UInputAction> SprintActionFinder(TEXT("/Game/Variant_Horror/Input/IA_Sprint.IA_Sprint"));
 	if (SprintActionFinder.Succeeded())
@@ -86,6 +100,25 @@ void ASurvivalDosGuriCharacter::SetupPlayerInputComponent(UInputComponent* Playe
 		
 		EnhancedInputComponent->BindAction(SurvivalCrouchAction, ETriggerEvent::Started, this, &ASurvivalDosGuriCharacter::DoCrouchToggle);
 		EnhancedInputComponent->BindAction(SurvivalCrouchAction, ETriggerEvent::Completed, this, &ASurvivalDosGuriCharacter::DoCrouchRelease);
+
+		// Pegar item (E) e inventário (Tab)
+		if (!SurvivalInteractAction)
+		{
+			SurvivalInteractAction = NewObject<UInputAction>(this, TEXT("SurvivalInteractAction"));
+		}
+		if (!SurvivalInventoryAction)
+		{
+			SurvivalInventoryAction = NewObject<UInputAction>(this, TEXT("SurvivalInventoryAction"));
+		}
+		EnhancedInputComponent->BindAction(SurvivalInteractAction, ETriggerEvent::Started, this, &ASurvivalDosGuriCharacter::DoInteract);
+		EnhancedInputComponent->BindAction(SurvivalInventoryAction, ETriggerEvent::Started, this, &ASurvivalDosGuriCharacter::DoToggleInventory);
+
+		// Golpe (F)
+		if (!SurvivalMeleeAction)
+		{
+			SurvivalMeleeAction = NewObject<UInputAction>(this, TEXT("SurvivalMeleeAction"));
+		}
+		EnhancedInputComponent->BindAction(SurvivalMeleeAction, ETriggerEvent::Started, this, &ASurvivalDosGuriCharacter::DoMeleeAttack);
 
 		// Sprinting
 		if (SurvivalSprintAction)
@@ -119,6 +152,12 @@ void ASurvivalDosGuriCharacter::MoveInput(const FInputActionValue& Value)
 
 void ASurvivalDosGuriCharacter::LookInput(const FInputActionValue& Value)
 {
+	// Mochila aberta: o mouse é do inventário, a câmera fica parada
+	if (Inventory && Inventory->bListOpen)
+	{
+		return;
+	}
+
 	// get the Vector2D look axis
 	FVector2D LookAxisVector = Value.Get<FVector2D>();
 
@@ -222,6 +261,18 @@ void ASurvivalDosGuriCharacter::PawnClientRestart()
 			{
 				SurvivalMappingContext->MapKey(SurvivalCrouchAction, CrouchKey);
 			}
+			if (SurvivalInteractAction)
+			{
+				SurvivalMappingContext->MapKey(SurvivalInteractAction, InteractKey);
+			}
+			if (SurvivalInventoryAction)
+			{
+				SurvivalMappingContext->MapKey(SurvivalInventoryAction, InventoryKey);
+			}
+			if (SurvivalMeleeAction)
+			{
+				SurvivalMappingContext->MapKey(SurvivalMeleeAction, MeleeKey);
+			}
 		}
 		Subsystem->AddMappingContext(SurvivalMappingContext, 1);
 	}
@@ -247,6 +298,166 @@ void ASurvivalDosGuriCharacter::ServerDebugHeal_Implementation(float Amount)
 	SurvivalStats->Heal(Amount);
 }
 
+void ASurvivalDosGuriCharacter::DoInteract()
+{
+	if (!IsDead())
+	{
+		Inventory->RequestPickupFocused();
+	}
+}
+
+void ASurvivalDosGuriCharacter::DoMeleeAttack()
+{
+	if (!IsDead())
+	{
+		Melee->RequestAttack();
+	}
+}
+
+void ASurvivalDosGuriCharacter::DoToggleInventory()
+{
+	SetInventoryOpen(!Inventory->bListOpen);
+}
+
+void ASurvivalDosGuriCharacter::SetInventoryOpen(bool bOpen)
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || !IsLocallyControlled() || (bOpen && IsDead()))
+	{
+		bOpen = false;
+	}
+
+	if (bOpen)
+	{
+		if (!InventoryWidget)
+		{
+			InventoryWidget = CreateWidget<USurvivalInventoryWidget>(PC, USurvivalInventoryWidget::StaticClass());
+		}
+		InventoryWidget->SetInventory(Inventory);
+		if (!InventoryWidget->IsInViewport())
+		{
+			InventoryWidget->AddToPlayerScreen(10);
+		}
+
+		// Mouse livre para mexer na mochila, mas o teclado continua andando o personagem
+		FInputModeGameAndUI InputMode;
+		InputMode.SetHideCursorDuringCapture(false);
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::LockAlways);
+		PC->SetInputMode(InputMode);
+		PC->SetShowMouseCursor(true);
+	}
+	else
+	{
+		if (InventoryWidget)
+		{
+			InventoryWidget->CloseContextMenu();
+			InventoryWidget->RemoveFromParent();
+		}
+		if (PC && IsLocallyControlled() && Inventory->bListOpen)
+		{
+			PC->SetInputMode(FInputModeGameOnly());
+			PC->SetShowMouseCursor(false);
+		}
+	}
+	Inventory->bListOpen = bOpen;
+}
+
+void ASurvivalDosGuriCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (InventoryWidget)
+	{
+		InventoryWidget->RemoveFromParent();
+		InventoryWidget = nullptr;
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void ASurvivalDosGuriCharacter::DebugItem(FName ItemId, int32 Count)
+{
+	ServerDebugItem(ItemId, Count);
+}
+
+void ASurvivalDosGuriCharacter::ServerDebugItem_Implementation(FName ItemId, int32 Count)
+{
+	const FVector Location = GetActorLocation() + GetActorForwardVector() * 150.f;
+	if (!ASurvivalItemPickup::SpawnDropped(GetWorld(), ItemId, FMath::Max(Count, 1), Location))
+	{
+		UE_LOG(LogSurvivalDosGuri, Warning, TEXT("DebugItem: item '%s' não existe"), *ItemId.ToString());
+	}
+}
+
+void ASurvivalDosGuriCharacter::DebugBoneco()
+{
+	ServerDebugBoneco();
+}
+
+void ASurvivalDosGuriCharacter::ServerDebugBoneco_Implementation()
+{
+	FVector Location = GetActorLocation() + GetActorForwardVector() * 250.f;
+	const FRotator FacingMe(0.f, (GetActorRotation().Yaw + 180.f), 0.f);
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	GetWorld()->SpawnActor<ASurvivalTrainingDummy>(ASurvivalTrainingDummy::StaticClass(), Location, FacingMe, Params);
+}
+
+// Nos comandos o slot começa em 1 (para gente); no código começa em 0
+void ASurvivalDosGuriCharacter::Usar(int32 Slot)
+{
+	Inventory->RequestUseSlot(Slot - 1);
+}
+
+void ASurvivalDosGuriCharacter::Largar(int32 Slot, int32 Count)
+{
+	Inventory->RequestDropSlot(Slot - 1, Count);
+}
+
+void ASurvivalDosGuriCharacter::Mover(int32 FromSlot, int32 ToSlot)
+{
+	Inventory->RequestMoveSlot(FromSlot - 1, ToSlot - 1);
+}
+
+// Valores negativos = "não mexer" (um RPC só para os 3 comandos de fome/sede)
+void ASurvivalDosGuriCharacter::DebugFome(float Value)
+{
+	ServerDebugNeeds(Value, -1.f, -1.f);
+}
+
+void ASurvivalDosGuriCharacter::DebugSede(float Value)
+{
+	ServerDebugNeeds(-1.f, Value, -1.f);
+}
+
+void ASurvivalDosGuriCharacter::DebugNeedsSpeed(float Multiplier)
+{
+	ServerDebugNeeds(-1.f, -1.f, Multiplier);
+}
+
+void ASurvivalDosGuriCharacter::ServerDebugNeeds_Implementation(float NewHunger, float NewThirst, float NeedsSpeed)
+{
+	if (NewHunger >= 0.f)
+	{
+		SurvivalStats->SetHunger(NewHunger);
+	}
+	if (NewThirst >= 0.f)
+	{
+		SurvivalStats->SetThirst(NewThirst);
+	}
+	if (NeedsSpeed >= 0.f)
+	{
+		SurvivalStats->DebugNeedsSpeed = NeedsSpeed;
+	}
+}
+
+void ASurvivalDosGuriCharacter::DebugBandagem(float Amount, float Duration)
+{
+	ServerDebugBandagem(Amount, Duration);
+}
+
+void ASurvivalDosGuriCharacter::ServerDebugBandagem_Implementation(float Amount, float Duration)
+{
+	SurvivalStats->AddHealOverTime(Amount, Duration);
+}
+
 // ================== Etapa 1: pulo, agachar, morte e renascer ==================
 
 void ASurvivalDosGuriCharacter::BeginPlay()
@@ -266,11 +477,19 @@ void ASurvivalDosGuriCharacter::Tick(float DeltaSeconds)
 	// Desce/sobe a câmera suavemente ao agachar
 	if (!IsDead())
 	{
-		const FVector Target = FirstPersonMeshBaseLocation - FVector(0.f, 0.f, bIsCrouched ? CrouchCameraDrop : 0.f);
+		FVector Target = FirstPersonMeshBaseLocation - FVector(0.f, 0.f, bIsCrouched ? CrouchCameraDrop : 0.f);
+
+		// Golpe: os braços avançam para frente e voltam (até termos animação de verdade)
+		const float Swing = IsLocallyControlled() ? Melee->GetSwingAlpha() : 0.f;
+		if (Swing > 0.f)
+		{
+			const FVector Forward = GetMesh()->GetComponentTransform().InverseTransformVectorNoScale(GetControlRotation().Vector());
+			Target += Forward * MeleeSwingPush * Swing;
+		}
 		const FVector Current = FirstPersonMesh->GetRelativeLocation();
 		if (!Current.Equals(Target, 0.1f))
 		{
-			FirstPersonMesh->SetRelativeLocation(FMath::VInterpTo(Current, Target, DeltaSeconds, 12.f));
+			FirstPersonMesh->SetRelativeLocation(FMath::VInterpTo(Current, Target, DeltaSeconds, Swing > 0.f ? 30.f : 12.f));
 		}
 	}
 }
@@ -317,7 +536,7 @@ bool ASurvivalDosGuriCharacter::CanJumpInternal_Implementation() const
 	// Sem stamina suficiente, não pula
 	return Super::CanJumpInternal_Implementation()
 		&& !IsDead()
-		&& SurvivalStats->GetStamina() >= JumpStaminaCost;
+		&& SurvivalStats->GetStamina() >= JumpStaminaCost * SurvivalStats->GetStaminaCostMultiplier();
 }
 
 void ASurvivalDosGuriCharacter::OnJumped_Implementation()
@@ -326,7 +545,8 @@ void ASurvivalDosGuriCharacter::OnJumped_Implementation()
 
 	if (HasAuthority())
 	{
-		SurvivalStats->ConsumeStamina(JumpStaminaCost);
+		// Mochila pesada: pulo mais caro
+		SurvivalStats->ConsumeStamina(JumpStaminaCost * SurvivalStats->GetStaminaCostMultiplier());
 	}
 }
 
@@ -337,6 +557,9 @@ void ASurvivalDosGuriCharacter::HandleDeath(AController* Killer)
 		return;
 	}
 	bDeathHandled = true;
+
+	// Fecha a mochila se estava aberta
+	SetInventoryOpen(false);
 
 	// Para tudo
 	GetCharacterMovement()->StopMovementImmediately();
@@ -354,6 +577,12 @@ void ASurvivalDosGuriCharacter::HandleDeath(AController* Killer)
 
 	if (HasAuthority())
 	{
+		// Larga a mochila no chão: quem achar o corpo pode saquear
+		if (Inventory->bDropAllOnDeath)
+		{
+			Inventory->DropAll();
+		}
+
 		GetWorldTimerManager().SetTimer(RespawnTimer, this, &ASurvivalDosGuriCharacter::Respawn, FMath::Max(RespawnDelay, 0.1f), false);
 	}
 }
